@@ -1,0 +1,315 @@
+import React, { useState, useEffect } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot } from 'firebase/firestore';
+import { Clipboard, User, Hash, Type, CheckCircle, Info, Loader2, Star, Heart, Rocket, ListOrdered } from 'lucide-react';
+
+// Firebase configuration
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'class-shirt-survey-001';
+
+// 사이즈 옵션: 90, 100, 110
+const SIZES = ['90', '100', '110'];
+const TOTAL_STUDENTS = 23;
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [submissions, setSubmissions] = useState([]);
+  const [formData, setFormData] = useState({
+    classNo: '',
+    name: '',
+    shirtNo: '',
+    initials: '',
+    size: ''
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [msg, setMsg] = useState({ text: '', type: '' });
+
+  // 1. Authentication
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth error:", err);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // 2. Real-time Data Sync
+  useEffect(() => {
+    if (!user) return;
+
+    const q = collection(db, 'artifacts', appId, 'public', 'data', 'shirt_surveys');
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setSubmissions(data);
+    }, (error) => {
+      console.error("Firestore error:", error);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  const showMsg = (text, type = 'success') => {
+    setMsg({ text, type });
+    setTimeout(() => setMsg({ text: '', type: '' }), 3000);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!user) return;
+    
+    if (!formData.classNo || !formData.name || !formData.shirtNo || !formData.initials || !formData.size) {
+      showMsg('모든 칸을 채워주세요! 🎈', 'error');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const docId = `student_${formData.classNo}_${formData.name}`;
+      const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'shirt_surveys', docId);
+      
+      await setDoc(docRef, {
+        ...formData,
+        classNo: parseInt(formData.classNo),
+        shirtNo: formData.shirtNo,
+        initials: formData.initials.toUpperCase(), // 저장 시 다시 한 번 대문자 확인
+        userId: user.uid,
+        updatedAt: new Date().toISOString()
+      });
+      
+      showMsg('제출 완료! 번호순으로 등록됐어! ✨');
+      setFormData({ classNo: '', name: '', shirtNo: '', initials: '', size: '' });
+    } catch (err) {
+      showMsg('저장 중에 문제가 생겼어요. 다시 해볼까요?', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-yellow-50">
+        <Loader2 className="w-12 h-12 animate-spin text-orange-400" />
+      </div>
+    );
+  }
+
+  const progress = Math.min(100, (submissions.length / TOTAL_STUDENTS) * 100);
+
+  return (
+    <div className="min-h-screen bg-indigo-50 text-slate-800 p-4 md:p-8 font-sans selection:bg-yellow-200">
+      <style>
+        {`
+          .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+          .custom-scrollbar::-webkit-scrollbar-track { background: #fef3c7; border-radius: 10px; }
+          .custom-scrollbar::-webkit-scrollbar-thumb { background: #fbbf24; border-radius: 10px; border: 2px solid #fef3c7; }
+          .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #f59e0b; }
+          @keyframes bounce-slow { 0%, 100% { transform: translateY(-5%); } 50% { transform: translateY(0); } }
+          .animate-bounce-slow { animation: bounce-slow 3s infinite; }
+        `}
+      </style>
+
+      <div className="max-w-4xl mx-auto space-y-6">
+        <header className="text-center space-y-3 pb-4">
+          <div className="inline-block p-3 bg-white rounded-full shadow-md animate-bounce-slow mb-2">
+             <Rocket className="w-8 h-8 text-orange-500" />
+          </div>
+          <h1 className="text-4xl font-black tracking-tight text-indigo-600 drop-shadow-sm">
+            🎨 우리반 반티 만들기!
+          </h1>
+          <p className="text-indigo-400 font-bold">친구들! 멋진 반티를 위해 정보를 꼭 입력해줘!</p>
+        </header>
+
+        <div className="bg-white p-6 rounded-3xl shadow-xl border-4 border-yellow-200">
+          <div className="flex justify-between items-end mb-3">
+            <div className="flex items-center gap-2">
+              <span className="bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full text-xs font-black uppercase">Progress</span>
+              <div className="text-2xl font-black text-slate-700">{submissions.length} / {TOTAL_STUDENTS} 명 완료!</div>
+            </div>
+            <span className="text-xl font-black text-orange-500">{Math.round(progress)}%</span>
+          </div>
+          <div className="w-full bg-slate-100 h-6 rounded-full overflow-hidden border-2 border-slate-50 p-1">
+            <div 
+              className="bg-gradient-to-r from-yellow-400 to-orange-500 h-full rounded-full transition-all duration-1000 ease-out"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-6">
+          <section className="bg-white p-8 rounded-3xl shadow-xl border-4 border-blue-200">
+            <h2 className="text-2xl font-black mb-6 flex items-center gap-2 text-blue-500">
+              <Heart className="w-6 h-6 fill-blue-500" />
+              내 정보 적기
+            </h2>
+            
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-bold text-slate-500 ml-1 mb-1 italic">반 번호</label>
+                  <div className="relative">
+                    <ListOrdered className="absolute left-4 top-3.5 w-5 h-5 text-blue-300" />
+                    <input
+                      type="number"
+                      placeholder="출석번호"
+                      className="w-full pl-12 pr-4 py-3 border-2 border-blue-100 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-400 outline-none transition-all font-bold text-lg"
+                      value={formData.classNo}
+                      onChange={e => setFormData({...formData, classNo: e.target.value})}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-500 ml-1 mb-1 italic">멋진 이름</label>
+                  <div className="relative">
+                    <User className="absolute left-4 top-3.5 w-5 h-5 text-blue-300" />
+                    <input
+                      type="text"
+                      placeholder="이름!"
+                      className="w-full pl-12 pr-4 py-3 border-2 border-blue-100 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-400 outline-none transition-all font-bold text-lg"
+                      value={formData.name}
+                      onChange={e => setFormData({...formData, name: e.target.value})}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-bold text-slate-500 ml-1 mb-1 italic">티셔츠 등번호</label>
+                  <div className="relative">
+                    <Hash className="absolute left-4 top-3.5 w-5 h-5 text-blue-300" />
+                    <input
+                      type="number"
+                      placeholder="숫자 슝!"
+                      className="w-full pl-12 pr-4 py-3 border-2 border-blue-100 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-400 outline-none transition-all font-bold text-lg"
+                      value={formData.shirtNo}
+                      onChange={e => setFormData({...formData, shirtNo: e.target.value})}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-500 ml-1 mb-1 italic">이니셜 (자동 대문자)</label>
+                  <div className="relative">
+                    <Type className="absolute left-4 top-3.5 w-5 h-5 text-blue-300" />
+                    <input
+                      type="text"
+                      placeholder="ENGLISH"
+                      className="w-full pl-12 pr-4 py-3 border-2 border-blue-100 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-400 outline-none transition-all font-bold text-lg uppercase"
+                      value={formData.initials}
+                      onChange={e => setFormData({...formData, initials: e.target.value.toUpperCase()})}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-slate-500 ml-1 mb-2 italic text-center">나의 티셔츠 사이즈는?</label>
+                <div className="grid grid-cols-3 gap-3">
+                  {SIZES.map(s => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setFormData({...formData, size: s})}
+                      className={`py-4 rounded-2xl border-4 text-xl font-black transition-all transform active:scale-95 ${
+                        formData.size === s 
+                          ? 'bg-blue-500 border-blue-600 text-white shadow-lg -translate-y-1' 
+                          : 'bg-blue-50 border-blue-100 text-blue-300 hover:bg-blue-100'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {msg.text && (
+                <div className={`p-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-bold shadow-inner ${
+                  msg.type === 'success' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                }`}>
+                  {msg.type === 'success' ? <Star className="w-5 h-5 fill-green-500" /> : <Info className="w-5 h-5" />}
+                  {msg.text}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white font-black py-4 rounded-2xl transition-all shadow-xl hover:shadow-2xl active:scale-95 flex items-center justify-center gap-3 text-xl"
+              >
+                {isSubmitting ? <Loader2 className="w-6 h-6 animate-spin" /> : '반티 신청 완료! 🎉'}
+              </button>
+            </form>
+          </section>
+
+          <section className="bg-white p-8 rounded-3xl shadow-xl border-4 border-purple-200 flex flex-col h-[550px]">
+            <h2 className="text-2xl font-black mb-6 flex items-center gap-2 text-purple-500">
+              <Star className="w-6 h-6 fill-purple-500" />
+              신청 현황판 (번호순)
+            </h2>
+            
+            <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
+              {submissions.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-slate-300 space-y-4">
+                  <div className="bg-slate-50 p-6 rounded-full">
+                    <User className="w-16 h-16 opacity-30" />
+                  </div>
+                  <p className="font-bold">첫 번째로 신청해볼까?</p>
+                </div>
+              ) : (
+                <div className="grid gap-3">
+                  {submissions.sort((a,b) => (a.classNo || 0) - (b.classNo || 0)).map((sub) => (
+                    <div key={sub.id} className="p-4 bg-purple-50 rounded-2xl border-2 border-purple-100 flex items-center justify-between group hover:border-purple-300 transition-all">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-indigo-500 rounded-full flex items-center justify-center text-white font-black shadow-sm border-2 border-white">
+                          {sub.classNo}
+                        </div>
+                        <div>
+                          <div className="font-black text-slate-700 text-lg">{sub.name}</div>
+                          <div className="flex items-center gap-2 text-xs text-purple-500 font-bold uppercase">
+                            <span>등번호: {sub.shirtNo}</span>
+                            <span>•</span>
+                            <span>{sub.initials}</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end">
+                        <span className="px-3 py-1 bg-white rounded-full text-sm font-black text-purple-600 shadow-sm border border-purple-100">
+                          {sub.size}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <footer className="text-center py-6 text-indigo-400 font-bold flex flex-col items-center gap-2">
+          <div className="flex gap-4">
+             <Star className="w-4 h-4 fill-indigo-200 text-indigo-200" />
+             <Heart className="w-4 h-4 fill-indigo-200 text-indigo-200" />
+             <Rocket className="w-4 h-4 text-indigo-200" />
+          </div>
+          반 번호 순서대로 예쁘게 정리되고 있어요!
+        </footer>
+      </div>
+    </div>
+  );
+}
